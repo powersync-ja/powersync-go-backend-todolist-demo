@@ -62,9 +62,11 @@ func (h *DataHandler) PutEvent(c *gin.Context) {
 		return
 	}
 
+	id, _ := req.Data["id"].(string)
 	batch := []types.BatchOperation{{
 		Op:    "PUT",
 		Table: req.Table,
+		ID:    id,
 		Data:  req.Data,
 	}}
 
@@ -86,12 +88,12 @@ func (h *DataHandler) PutCheckpoint(c *gin.Context) {
 
 	userID := req.UserID
 	if userID == "" {
-		userID = "UserID" // Default value from Node.js example
+		userID = "UserID"
 	}
 
 	clientID := req.ClientID
 	if clientID == "" {
-		clientID = "1" // Default value from Node.js example
+		clientID = "1"
 	}
 
 	checkpoint, err := h.persistence.CreateCheckpoint(userID, clientID)
@@ -111,9 +113,11 @@ func (h *DataHandler) PatchEvent(c *gin.Context) {
 		return
 	}
 
+	id, _ := req.Data["id"].(string)
 	batch := []types.BatchOperation{{
 		Op:    "PATCH",
 		Table: req.Table,
+		ID:    id,
 		Data:  req.Data,
 	}}
 
@@ -138,9 +142,11 @@ func (h *DataHandler) DeleteEvent(c *gin.Context) {
 		return
 	}
 
+	id, _ := req.Data["id"].(string)
 	batch := []types.BatchOperation{{
 		Op:    "DELETE",
 		Table: req.Table,
+		ID:    id,
 		Data:  req.Data,
 	}}
 

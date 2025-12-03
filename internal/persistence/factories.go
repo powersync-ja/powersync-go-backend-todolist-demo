@@ -6,6 +6,7 @@ import (
 	"powersync-go-backend-todolist-demo/internal/persistence/types"
 
 	"powersync-go-backend-todolist-demo/internal/persistence/mongodb"
+	"powersync-go-backend-todolist-demo/internal/persistence/mssql"
 	"powersync-go-backend-todolist-demo/internal/persistence/mysql"
 	"powersync-go-backend-todolist-demo/internal/persistence/postgres"
 )
@@ -22,8 +23,9 @@ func GetFactory(dbType string) (Factory, error) {
 		return postgres.NewPostgresPersister, nil
 	case "mysql":
 		return mysql.NewMySQLPersister, nil
+	case "mssql":
+		return mssql.NewMSSQLPersister, nil
 	default:
 		return nil, fmt.Errorf("unsupported database type: %s", dbType)
 	}
 }
-

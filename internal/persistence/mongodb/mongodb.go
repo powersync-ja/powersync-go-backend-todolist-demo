@@ -3,12 +3,14 @@ package mongodb
 import (
 	"context"
 	"fmt"
-
-	"powersync-go-backend-todolist-demo/internal/persistence/types"
+	"log"
+	"net/url"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
+
+	"powersync-go-backend-todolist-demo/internal/persistence/types"
 )
 
 // MongoPersister implements the Persistence interface for MongoDB.
@@ -23,7 +25,12 @@ func NewMongoPersister(uri string) (types.Persistence, error) {
 		return nil, fmt.Errorf("failed to connect to MongoDB: %w", err)
 	}
 
-	return &MongoPersister{db: client.Database("")}, nil // Use default DB from URI
+	dbName, err := getDBNameFromURI(uri)
+	if err != nil {
+		return nil, err
+	}
+
+	return &MongoPersister{db: client.Database(dbName)}, nil
 }
 
 // UpdateBatch applies a batch of operations to the database.
@@ -32,15 +39,48 @@ func (p *MongoPersister) UpdateBatch(batch []types.BatchOperation) error {
 		collection := p.db.Collection(op.Table)
 		var err error
 
+		// This logic mirrors the Node.js implementation precisely.
+		data := op.Data
+		id := op.ID // From single-event handlers
+		if id == "" && data != nil {
+			if dataID, ok := data["id"].(string); ok {
+				id = dataID // From batch PUT
+			}
+		}
+
+		if id == "" {
+			log.Printf("[MONGO] Skipping operation on table %s with no ID: %+v", op.Table, op)
+			continue
+		}
+
 		switch op.Op {
 		case "PUT":
-			_, err = collection.InsertOne(context.Background(), op.Data)
+			doc := make(bson.M)
+			for k, v := range data {
+				doc[k] = v
+			}
+			doc["_id"] = id
+			delete(doc, "id")
+			log.Printf("[MONGO] PUT: %v", doc)
+			// Use ReplaceOne with upsert to match INSERT ... ON CONFLICT behavior
+			opts := options.Replace().SetUpsert(true)
+			_, err = collection.ReplaceOne(context.Background(), bson.M{"_id": id}, doc, opts)
 		case "PATCH":
-			filter := bson.M{"_id": op.Data["id"]}
-			update := bson.M{"$set": op.Data}
-			_, err = collection.UpdateOne(context.Background(), filter, update)
+			filter := bson.M{"_id": id}
+			updatePayload := make(bson.M)
+			for k, v := range data {
+				if k != "id" {
+					updatePayload[k] = v
+				}
+			}
+			if len(updatePayload) > 0 {
+				update := bson.M{"$set": updatePayload}
+				log.Printf("[MONGO] PATCH filter: %v, update: %v", filter, update)
+				_, err = collection.UpdateOne(context.Background(), filter, update)
+			}
 		case "DELETE":
-			filter := bson.M{"_id": op.Data["id"]}
+			filter := bson.M{"_id": id}
+			log.Printf("[MONGO] DELETE filter: %v", filter)
 			_, err = collection.DeleteOne(context.Background(), filter)
 		}
 
@@ -65,4 +105,19 @@ func (p *MongoPersister) CreateCheckpoint(userID, clientID string) (map[string]i
 	}
 
 	return result, nil
+}
+
+// getDBNameFromURI parses the database name from a MongoDB connection URI.
+func getDBNameFromURI(uri string) (string, error) {
+	u, err := url.Parse(uri)
+	if err != nil {
+		return "", fmt.Errorf("failed to parse MongoDB URI: %w", err)
+	}
+
+	if u.Path == "" || u.Path == "/" {
+		return "", fmt.Errorf("database name not found in MongoDB URI")
+	}
+
+	// The path will be like "/dbname", so we trim the leading slash.
+	return u.Path[1:], nil
 }

@@ -19,8 +19,14 @@ type PowerSyncConfig struct {
 	JWTIssuer  string
 }
 
+// ServerConfig holds the server settings.
+type ServerConfig struct {
+	Port string
+}
+
 // Config is the main configuration struct for the application.
 type Config struct {
+	Server    ServerConfig
 	Database  DatabaseConfig
 	PowerSync PowerSyncConfig
 }
@@ -34,6 +40,9 @@ var (
 func Load() *Config {
 	once.Do(func() {
 		instance = &Config{
+			Server: ServerConfig{
+				Port: getEnv("PORT", "6060"),
+			},
 			Database: DatabaseConfig{
 				Type: getEnv("DATABASE_TYPE", "postgres"),
 				URI:  getEnv("DATABASE_URI", "postgres://user:pass@localhost:5432/db"),

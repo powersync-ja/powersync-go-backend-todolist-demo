@@ -35,6 +35,20 @@ func (p *PostgresPersister) UpdateBatch(batch []types.BatchOperation) error {
 	defer tx.Rollback(context.Background()) // Rollback is a no-op if tx is committed.
 
 	for _, op := range batch {
+		// For PATCH operations, if no fields other than 'id' are present, there's nothing to update.
+		if op.Op == "PATCH" {
+			hasFieldsToUpdate := false
+			for k := range op.Data {
+				if k != "id" {
+					hasFieldsToUpdate = true
+					break
+				}
+			}
+			if !hasFieldsToUpdate {
+				continue // Skip this operation
+			}
+		}
+
 		query, args, err := buildQuery(op)
 		if err != nil {
 			return err

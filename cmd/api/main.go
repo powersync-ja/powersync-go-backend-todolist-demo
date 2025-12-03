@@ -20,12 +20,12 @@ func main() {
 	// Initialize persistence layer
 	factory, err := persistence.GetFactory(cfg.Database.Type)
 	if err != nil {
-		log.Fatalf("Failed to get persistence factory: %v", err)
+		log.Fatalf("[FATAL] Failed to get persistence factory: %v", err)
 	}
 
 	persister, err := factory(cfg.Database.URI)
 	if err != nil {
-		log.Fatalf("Failed to initialize persistence: %v", err)
+		log.Fatalf("[FATAL] Failed to initialize persistence: %v", err)
 	}
 
 	// Initialize handlers
@@ -33,27 +33,30 @@ func main() {
 	authHandler := handlers.NewAuthHandler(cfg)
 
 	// Setup router
-	router := gin.Default()
-	router.Use(cors.New(cors.Config{
-		AllowOrigins: []string{"http://localhost:5173"},
-		AllowMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowHeaders: []string{"Origin", "Content-Type", "Authorization"},
-		ExposeHeaders: []string{
-			"Content-Length",
-		},
-		AllowCredentials: true,
-		MaxAge:           12 * time.Hour,
-	}))
+	router := gin.New() // Use gin.New() instead of gin.Default() to have more control over middleware
+	router.RedirectTrailingSlash = false // Do not redirect for trailing slashes
+	router.Use(gin.Recovery()) // Add the recovery middleware
 
-	// Data endpoints (match Node demo semantics under /api/data)
-	dataRoutes := router.Group("/api/data")
-	{
-		dataRoutes.POST("/", dataHandler.PostBatch)
-		dataRoutes.PUT("/", dataHandler.PutEvent)
-		dataRoutes.PUT("/checkpoint", dataHandler.PutCheckpoint)
-		dataRoutes.PATCH("/", dataHandler.PatchEvent)
-		dataRoutes.DELETE("/", dataHandler.DeleteEvent)
-	}
+	// Custom logger middleware
+	router.Use(func(c *gin.Context) {
+		t1 := time.Now()
+		c.Next()
+		latency := time.Since(t1)
+		log.Printf("[REQUEST] %s %s %d %s", c.Request.Method, c.Request.URL.Path, c.Writer.Status(), latency)
+	})
+	// Allow all CORS for development purposes
+	corsConfig := cors.DefaultConfig()
+	corsConfig.AllowAllOrigins = true
+	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
+	corsConfig.AllowHeaders = []string{"Origin", "Content-Type", "Authorization"}
+	router.Use(cors.New(corsConfig))
+
+	// Data routes
+	router.POST("/api/data", dataHandler.PostBatch)
+	router.PUT("/api/data", dataHandler.PutEvent)
+	router.PATCH("/api/data", dataHandler.PatchEvent)
+	router.DELETE("/api/data", dataHandler.DeleteEvent)
+	router.PUT("/api/data/checkpoint", dataHandler.PutCheckpoint)
 
 	authRoutes := router.Group("/api/auth")
 	{
@@ -62,8 +65,9 @@ func main() {
 	}
 
 	// Start server
-	fmt.Printf("Server starting on :6060 with database type: %s\n", cfg.Database.Type)
-	if err := router.Run(":6060"); err != nil {
-		log.Fatalf("Failed to start server: %v", err)
+	serverAddr := fmt.Sprintf(":%s", cfg.Server.Port)
+	log.Printf("[INFO] Server starting on %s with database type: %s", serverAddr, cfg.Database.Type)
+	if err := router.Run(serverAddr); err != nil {
+		log.Fatalf("[FATAL] Failed to start server: %v", err)
 	}
 }
