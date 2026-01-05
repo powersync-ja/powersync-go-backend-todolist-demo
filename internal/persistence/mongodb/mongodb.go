@@ -55,6 +55,9 @@ func (p *MongoPersister) UpdateBatch(batch []types.BatchOperation) error {
 
 		switch op.Op {
 		case "PUT":
+			if data == nil {
+				return fmt.Errorf("no data provided for PUT operation on table %s", op.Table)
+			}
 			doc := make(bson.M)
 			for k, v := range data {
 				doc[k] = v
@@ -66,6 +69,10 @@ func (p *MongoPersister) UpdateBatch(batch []types.BatchOperation) error {
 			opts := options.Replace().SetUpsert(true)
 			_, err = collection.ReplaceOne(context.Background(), bson.M{"_id": id}, doc, opts)
 		case "PATCH":
+			if len(data) == 0 {
+				log.Printf("[MONGO] Skipping PATCH operation on table %s with no data", op.Table)
+				continue
+			}
 			filter := bson.M{"_id": id}
 			updatePayload := make(bson.M)
 			for k, v := range data {

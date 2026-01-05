@@ -83,13 +83,19 @@ func (p *PostgresPersister) CreateCheckpoint(userID, clientID string) (map[strin
 // buildQuery constructs the SQL query for a given batch operation.
 func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 	table := pgx.Identifier{op.Table}.Sanitize()
-	dataJSON, err := json.Marshal(op.Data)
-	if err != nil {
-		return "", nil, fmt.Errorf("failed to marshal data to JSON: %w", err)
-	}
 
 	switch op.Op {
 	case "PUT":
+		// Ensure Data is not nil
+		if op.Data == nil {
+			return "", nil, fmt.Errorf("no data provided for PUT operation on table %s", op.Table)
+		}
+
+		dataJSON, err := json.Marshal(op.Data)
+		if err != nil {
+			return "", nil, fmt.Errorf("failed to marshal data to JSON: %w", err)
+		}
+
 		columns := make([]string, 0, len(op.Data))
 		for k := range op.Data {
 			columns = append(columns, pgx.Identifier{k}.Sanitize())
@@ -118,12 +124,46 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 		return query, []interface{}{dataJSON}, nil
 
 	case "PATCH":
+		// Ensure Data is not nil and not empty
+		if op.Data == nil {
+			return "", nil, fmt.Errorf("no data provided for PATCH operation on table %s", op.Table)
+		}
+
+		// Get the ID from op.ID or op.Data["id"]
+		id := op.ID
+		if id == "" {
+			if rawID, ok := op.Data["id"]; ok && rawID != nil {
+				id = fmt.Sprintf("%v", rawID)
+			}
+		}
+		if id == "" {
+			return "", nil, fmt.Errorf("no ID found for PATCH operation on table %s", op.Table)
+		}
+
+		// Create a new map with the ID included
+		dataWithID := make(map[string]interface{})
+		dataWithID["id"] = id
+		for k, v := range op.Data {
+			if k != "id" {
+				dataWithID[k] = v
+			}
+		}
+
+		dataJSON, err := json.Marshal(dataWithID)
+		if err != nil {
+			return "", nil, fmt.Errorf("failed to marshal data to JSON: %w", err)
+		}
+
 		updateClauses := make([]string, 0, len(op.Data))
 		for k := range op.Data {
 			if k != "id" {
 				col := pgx.Identifier{k}.Sanitize()
 				updateClauses = append(updateClauses, fmt.Sprintf("%s = data_row.%s", col, col))
 			}
+		}
+
+		if len(updateClauses) == 0 {
+			return "", nil, fmt.Errorf("no fields to update in PATCH operation on table %s", op.Table)
 		}
 
 		query := fmt.Sprintf(`
@@ -137,14 +177,22 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 		return query, []interface{}{dataJSON}, nil
 
 	case "DELETE":
-		query := fmt.Sprintf(`
-			WITH data_row AS (
-				SELECT (json_populate_record(null::%s, $1::json)).*
-			)
-			DELETE FROM %s
-			USING data_row
-			WHERE %s.id = data_row.id`, table, table, table)
-		return query, []interface{}{dataJSON}, nil
+		// Extract id from op.ID or op.Data["id"]
+		id := op.ID
+		if id == "" {
+			if op.Data != nil {
+				if rawID, ok := op.Data["id"]; ok && rawID != nil {
+					id = fmt.Sprintf("%v", rawID)
+				}
+			}
+		}
+		if id == "" {
+			return "", nil, fmt.Errorf("no ID found for DELETE operation on table %s", op.Table)
+		}
+
+		// Use simple parameterized query - no json_populate_record needed
+		query := fmt.Sprintf(`DELETE FROM %s WHERE id = $1`, table)
+		return query, []interface{}{id}, nil
 	}
 
 	return "", nil, fmt.Errorf("unsupported operation type: %s", op.Op)

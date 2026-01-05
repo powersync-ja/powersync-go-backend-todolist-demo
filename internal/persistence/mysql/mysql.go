@@ -130,6 +130,11 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 
 	switch op.Op {
 	case "PUT":
+		// Ensure Data is not nil
+		if op.Data == nil {
+			return "", nil, fmt.Errorf("no data provided for PUT operation on table %s", op.Table)
+		}
+
 		// Ensure id is included in the data
 		id, err := getID(op)
 		if err != nil {

@@ -40,16 +40,20 @@ func formatMSSQLDSN(uri string) (string, error) {
 	}
 
 	password, _ := u.User.Password()
-	host := u.Host
-	if u.Port() == "" {
-		host += ":1433" // Default SQL Server port
+	host := u.Hostname()
+	port := u.Port()
+	if port == "" {
+		port = "1433" // Default SQL Server port
 	}
 
-	dsn := fmt.Sprintf("server=%s;user id=%s;password=%s;database=%s",
+	database := strings.TrimPrefix(u.Path, "/")
+
+	dsn := fmt.Sprintf("server=%s;port=%s;user id=%s;password=%s;database=%s;encrypt=true;TrustServerCertificate=true",
 		host,
+		port,
 		u.User.Username(),
 		password,
-		strings.TrimPrefix(u.Path, "/"))
+		database)
 
 	return dsn, nil
 }
@@ -139,12 +143,18 @@ func getID(op types.BatchOperation) (interface{}, error) {
 }
 
 // buildQuery constructs the SQL query for a given batch operation.
+// Returns query string and named parameters to avoid map iteration order issues.
 func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 	// MSSQL uses square brackets for identifiers
 	table := "[" + strings.ReplaceAll(op.Table, "]", "]]") + "]"
 
 	switch op.Op {
 	case "PUT":
+		// Ensure Data is not nil
+		if op.Data == nil {
+			return "", nil, fmt.Errorf("no data provided for PUT operation on table %s", op.Table)
+		}
+
 		// Ensure id is included in the data
 		id, err := getID(op)
 		if err != nil {
@@ -158,24 +168,19 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 		}
 		withID["id"] = id
 
-		// Build columns and values
+		// Build columns, placeholders, and named parameters together to maintain order
 		columns := make([]string, 0, len(withID))
+		placeholders := make([]string, 0, len(withID))
 		values := make([]interface{}, 0, len(withID))
+
 		for k, v := range withID {
 			col := "[" + strings.ReplaceAll(k, "]", "]]") + "]"
 			columns = append(columns, col)
-			values = append(values, v)
+			placeholders = append(placeholders, "@"+k)
+			values = append(values, sql.Named(k, v))
 		}
 		columnsJoined := strings.Join(columns, ", ")
-
-		// Build parameter placeholders (@p1, @p2, etc.)
-		placeholders := ""
-		for i := range columns {
-			if i > 0 {
-				placeholders += ", "
-			}
-			placeholders += fmt.Sprintf("@p%d", i+1)
-		}
+		placeholdersJoined := strings.Join(placeholders, ", ")
 
 		// Build update clauses for MERGE
 		updateClauses := make([]string, 0, len(op.Data))
@@ -198,7 +203,7 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 			ON target.[id] = source.[id]
 			%s
 			WHEN NOT MATCHED THEN
-				INSERT (%s) VALUES (%s);`, table, placeholders, columnsJoined, updateClause, columnsJoined, placeholders)
+				INSERT (%s) VALUES (%s);`, table, placeholdersJoined, columnsJoined, updateClause, columnsJoined, placeholdersJoined)
 
 		return query, values, nil
 
@@ -218,14 +223,15 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 			return "", nil, fmt.Errorf("no ID found for PATCH operation on table %s", op.Table)
 		}
 
-		// Build update clauses
+		// Build update clauses with named parameters
 		updateClauses := make([]string, 0, len(data))
-		paramIndex := 1
-		for k := range data {
+		values := make([]interface{}, 0, len(data)+1)
+
+		for k, v := range data {
 			if k != "id" {
 				col := "[" + strings.ReplaceAll(k, "]", "]]") + "]"
-				updateClauses = append(updateClauses, fmt.Sprintf("%s = @p%d", col, paramIndex))
-				paramIndex++
+				updateClauses = append(updateClauses, fmt.Sprintf("%s = @%s", col, k))
+				values = append(values, sql.Named(k, v))
 			}
 		}
 
@@ -233,15 +239,10 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 			return "", nil, fmt.Errorf("no fields to update in PATCH operation")
 		}
 
-		// This includes ALL values from data (even if 'id' is present), then appends resolved id
-		values := make([]interface{}, 0, len(data)+1)
-		for _, v := range data {
-			values = append(values, v)
-		}
-		values = append(values, id)
+		// Add id parameter for WHERE clause
+		values = append(values, sql.Named("id", id))
 
-		// Use the last parameter index for WHERE clause
-		query := fmt.Sprintf("UPDATE %s SET %s WHERE [id] = @p%d", table, strings.Join(updateClauses, ", "), len(values))
+		query := fmt.Sprintf("UPDATE %s SET %s WHERE [id] = @id", table, strings.Join(updateClauses, ", "))
 		return query, values, nil
 
 	case "DELETE":
@@ -257,8 +258,8 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 			return "", nil, fmt.Errorf("no ID found for DELETE operation on table %s", op.Table)
 		}
 
-		query := fmt.Sprintf("DELETE FROM %s WHERE [id] = @p1", table)
-		return query, []interface{}{id}, nil
+		query := fmt.Sprintf("DELETE FROM %s WHERE [id] = @id", table)
+		return query, []interface{}{sql.Named("id", id)}, nil
 	}
 
 	return "", nil, fmt.Errorf("unsupported operation type: %s", op.Op)
