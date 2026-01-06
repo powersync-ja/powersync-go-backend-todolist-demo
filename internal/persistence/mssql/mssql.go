@@ -64,21 +64,13 @@ func (p *MSSQLPersister) UpdateBatch(batch []types.BatchOperation) error {
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback() // Rollback is a no-op if tx is committed.
+	defer tx.Rollback()
 
-	for i, op := range batch {
-		log.Printf("\n=== Operation %d ===", i)
-		log.Printf("Op: %s, Table: %s", op.Op, op.Table)
-		log.Printf("ID field: '%s'", op.ID)
-		log.Printf("Data: %+v", op.Data)
-
+	for _, op := range batch {
 		query, args, err := buildQuery(op)
 		if err != nil {
-			return fmt.Errorf("failed to build query for operation %d: %w", i, err)
+			return fmt.Errorf("failed to build query: %w", err)
 		}
-
-		log.Printf("Query: %s", query)
-		log.Printf("Args: %v", args)
 
 		result, err := tx.ExecContext(context.Background(), query, args...)
 		if err != nil {
@@ -86,21 +78,10 @@ func (p *MSSQLPersister) UpdateBatch(batch []types.BatchOperation) error {
 		}
 
 		rowsAffected, _ := result.RowsAffected()
-		log.Printf("Rows affected: %d", rowsAffected)
-
-		// Warn if no rows were affected for UPDATE/DELETE operations
-		if rowsAffected == 0 && (op.Op == "PATCH" || op.Op == "DELETE") {
-			id, _ := getID(op)
-			log.Printf("⚠️  WARNING: No rows affected for %s operation on %s with id=%v. Check if the ID exists and matches the column type.", op.Op, op.Table, id)
-		}
+		log.Printf("[MSSQL] %s %s id=%s rows=%d", op.Op, op.Table, op.ID, rowsAffected)
 	}
 
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("failed to commit transaction: %w", err)
-	}
-
-	log.Println("\n✓ Transaction committed successfully")
-	return nil
+	return tx.Commit()
 }
 
 // CreateCheckpoint creates or updates a sync checkpoint.
@@ -129,12 +110,10 @@ func (p *MSSQLPersister) CreateCheckpoint(userID, clientID string) (map[string]i
 
 // getID extracts the ID from the operation, checking both op.ID and op.Data["id"]
 func getID(op types.BatchOperation) (interface{}, error) {
-	// First check if ID is set directly on the operation (it's a string in the struct)
 	if op.ID != "" {
 		return op.ID, nil
 	}
 
-	// Otherwise check if it's in the data map
 	if id, exists := op.Data["id"]; exists && id != nil {
 		return id, nil
 	}
@@ -143,25 +122,20 @@ func getID(op types.BatchOperation) (interface{}, error) {
 }
 
 // buildQuery constructs the SQL query for a given batch operation.
-// Returns query string and named parameters to avoid map iteration order issues.
 func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
-	// MSSQL uses square brackets for identifiers
 	table := "[" + strings.ReplaceAll(op.Table, "]", "]]") + "]"
 
 	switch op.Op {
 	case "PUT":
-		// Ensure Data is not nil
 		if op.Data == nil {
 			return "", nil, fmt.Errorf("no data provided for PUT operation on table %s", op.Table)
 		}
 
-		// Ensure id is included in the data
 		id, err := getID(op)
 		if err != nil {
 			return "", nil, err
 		}
 
-		// Create a copy of data with id included
 		withID := make(map[string]interface{})
 		for k, v := range op.Data {
 			withID[k] = v
@@ -182,7 +156,6 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 		columnsJoined := strings.Join(columns, ", ")
 		placeholdersJoined := strings.Join(placeholders, ", ")
 
-		// Build update clauses for MERGE
 		updateClauses := make([]string, 0, len(op.Data))
 		for k := range op.Data {
 			if k != "id" {
@@ -196,7 +169,6 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 			updateClause = fmt.Sprintf("WHEN MATCHED THEN UPDATE SET %s", strings.Join(updateClauses, ", "))
 		}
 
-		// Use MERGE for upsert (SQL Server equivalent of ON DUPLICATE KEY UPDATE)
 		query := fmt.Sprintf(`
 			MERGE %s AS target
 			USING (VALUES (%s)) AS source (%s)
@@ -223,7 +195,6 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 			return "", nil, fmt.Errorf("no ID found for PATCH operation on table %s", op.Table)
 		}
 
-		// Build update clauses with named parameters
 		updateClauses := make([]string, 0, len(data))
 		values := make([]interface{}, 0, len(data)+1)
 
@@ -239,7 +210,6 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 			return "", nil, fmt.Errorf("no fields to update in PATCH operation")
 		}
 
-		// Add id parameter for WHERE clause
 		values = append(values, sql.Named("id", id))
 
 		query := fmt.Sprintf("UPDATE %s SET %s WHERE [id] = @id", table, strings.Join(updateClauses, ", "))

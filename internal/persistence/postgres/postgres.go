@@ -32,10 +32,9 @@ func (p *PostgresPersister) UpdateBatch(batch []types.BatchOperation) error {
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback(context.Background()) // Rollback is a no-op if tx is committed.
+	defer tx.Rollback(context.Background())
 
 	for _, op := range batch {
-		// For PATCH operations, if no fields other than 'id' are present, there's nothing to update.
 		if op.Op == "PATCH" {
 			hasFieldsToUpdate := false
 			for k := range op.Data {
@@ -45,7 +44,7 @@ func (p *PostgresPersister) UpdateBatch(batch []types.BatchOperation) error {
 				}
 			}
 			if !hasFieldsToUpdate {
-				continue // Skip this operation
+				continue
 			}
 		}
 
@@ -86,7 +85,6 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 
 	switch op.Op {
 	case "PUT":
-		// Ensure Data is not nil
 		if op.Data == nil {
 			return "", nil, fmt.Errorf("no data provided for PUT operation on table %s", op.Table)
 		}
@@ -124,12 +122,10 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 		return query, []interface{}{dataJSON}, nil
 
 	case "PATCH":
-		// Ensure Data is not nil and not empty
 		if op.Data == nil {
 			return "", nil, fmt.Errorf("no data provided for PATCH operation on table %s", op.Table)
 		}
 
-		// Get the ID from op.ID or op.Data["id"]
 		id := op.ID
 		if id == "" {
 			if rawID, ok := op.Data["id"]; ok && rawID != nil {
@@ -140,7 +136,6 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 			return "", nil, fmt.Errorf("no ID found for PATCH operation on table %s", op.Table)
 		}
 
-		// Create a new map with the ID included
 		dataWithID := make(map[string]interface{})
 		dataWithID["id"] = id
 		for k, v := range op.Data {
@@ -177,7 +172,6 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 		return query, []interface{}{dataJSON}, nil
 
 	case "DELETE":
-		// Extract id from op.ID or op.Data["id"]
 		id := op.ID
 		if id == "" {
 			if op.Data != nil {
@@ -190,7 +184,6 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 			return "", nil, fmt.Errorf("no ID found for DELETE operation on table %s", op.Table)
 		}
 
-		// Use simple parameterized query - no json_populate_record needed
 		query := fmt.Sprintf(`DELETE FROM %s WHERE id = $1`, table)
 		return query, []interface{}{id}, nil
 	}

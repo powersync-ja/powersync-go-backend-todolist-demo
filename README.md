@@ -1,8 +1,6 @@
-# PowerSync Go Backend: Todo List Demo
+# PowerSync Go Backend
 
-## Overview
-
-This repo contains a demo Go server application which has HTTP endpoints to authorize a PowerSync enabled application to sync data between a client device and a PostgreSQL, MySQL, MongoDB or Microsoft SQL Server database.
+A production-ready Go server application that provides HTTP endpoints for PowerSync-enabled applications to sync data between client devices and PostgreSQL, MySQL, MongoDB, or Microsoft SQL Server databases.
 
 The endpoints are as follows:
 
@@ -34,97 +32,106 @@ PowerSync uses this endpoint to sync single delete events that occurred on the c
 
 PowerSync uses this endpoint to create checkpoints for sync operations.
 
-## Packages
+## Dependencies
 
-**pgx** is used to interact with the PostgreSQL database when a client performs requests to the `/api/data` endpoint.
-
-**go-sql-driver/mysql** is used to interact with the MySQL database when a client performs requests to the `/api/data` endpoint.
-
-**mongo-go-driver** is used to interact with the MongoDB database when a client performs requests to the `/api/data` endpoint.
-
-**go-mssqldb** is used to connect to a Microsoft SQL Server database to perform operations from the `/api/data` endpoint.
-
-**go-jose** is used to sign the JWT which PowerSync uses for authorization.
+- **gin-gonic/gin**: HTTP web framework
+- **jackc/pgx/v5**: PostgreSQL driver
+- **go-sql-driver/mysql**: MySQL driver
+- **mongo-go-driver**: MongoDB driver
+- **go-mssqldb**: Microsoft SQL Server driver
+- **go-jose**: JWT signing and validation
 
 ## Requirements
 
-Based on configuration, this app needs a PostgreSQL, MySQL, MongoDB or Microsoft SQL Server instance. Easiest is probably to use docker containers for these databases. Hosted free versions that can also be used:
+- Go 1.25.4 or later
+- One of the following databases:
+  - PostgreSQL 12+
+  - MySQL 8.0+
+  - MongoDB 4.4+
+  - Microsoft SQL Server 2017+
 
-- **PostgreSQL**: For a free version for testing/demo purposes, visit [Supabase](https://supabase.com).
-- **MySQL**: For a free version for testing/demo purposes, visit [PlanetScale](https://planetscale.com) or [Railway](https://railway.app).
-- **MongoDB**: For a free version for testing/demo purposes, visit [MongoDB Atlas](https://www.mongodb.com/cloud/atlas).
-- **Microsoft SQL Server**: For a free version of Azure SQL for testing/demo purposes, visit [Azure SQL](https://azure.microsoft.com/en-us/products/azure-sql/database/).
+For local development, Docker containers are recommended. For production, use managed database services or your own database infrastructure.
 
 ## Running the app
 
 1. Clone the repository
 
-2. Follow the steps outlined in [PowerSync Custom Authentication Example → Generate a key-pair](https://docs.powersync.com/usage/installation/authentication-setup/custom-authentication#generate-a-key-pair) to get the keys you need for this app. This is an easy way to get started with this demo app. You can use your own public/private keys as well. **Note:** This backend will generate a temporary key pair for development purposes if the keys are not present in the environment variables. This should not be used in production.
+2. Generate RSA key pairs for JWT signing. Follow the [PowerSync authentication guide](https://docs.powersync.com/usage/installation/authentication-setup/custom-authentication#generate-a-key-pair) or use your own keys.
 
-3. Create a new `.env` file in the root project directory and add the required variables:
+   **Important:** The application will generate temporary keys for development if `POWERSYNC_PRIVATE_KEY` and `POWERSYNC_PUBLIC_KEY` are not set. **Never use auto-generated keys in production.**
+
+3. Configure environment variables. Create a `.env` file or set them in your environment:
+
 ```bash
 PORT=6060
 DATABASE_TYPE=postgres
 DATABASE_URI=postgres://user:pass@localhost:5432/mydb?sslmode=disable
 POWERSYNC_URL=https://your-instance.powersync.com
-POWERSYNC_PRIVATE_KEY=your_private_key
-POWERSYNC_PUBLIC_KEY=your_public_key
+POWERSYNC_PRIVATE_KEY=your_base64_encoded_private_key_jwk
+POWERSYNC_PUBLIC_KEY=your_base64_encoded_public_key_jwk
 JWT_ISSUER=your_issuer
 ```
 
-4. Install dependencies
+**Required variables:**
+- `DATABASE_TYPE`: One of `postgres`, `mysql`, `mongodb`, or `mssql`
+- `DATABASE_URI`: Connection string for your database
+- `POWERSYNC_URL`: Your PowerSync instance URL
+- `POWERSYNC_PRIVATE_KEY`: Base64-encoded private key JWK (required for production)
+- `POWERSYNC_PUBLIC_KEY`: Base64-encoded public key JWK (required for production)
+- `JWT_ISSUER`: JWT issuer identifier
+
+**Optional variables:**
+- `PORT`: Server port (default: 6060)
+
+4. Install dependencies:
 ```bash
 go mod download
 ```
 
-5. Start App
-
-Run the following to start the application:
+5. Run the application:
 ```bash
 go run cmd/api/main.go
 ```
 
-This will start the app on `http://127.0.0.1:PORT`, where PORT is what you specify in your environment variables (default: 6060).
+The server will start on `http://127.0.0.1:PORT` (default port: 6060).
 
-Test if the app is working by opening `http://127.0.0.1:6060/api/auth/token` in the browser.
-
-You should get a JSON object as the response to that request.
-
-## Connecting the app with PowerSync
-
-This process is only designed for demo/testing purposes, and is not intended for production use. You won't be using ngrok to host your application and database.
-
-1. Download and install [ngrok](https://ngrok.com/download)
-
-2. Run the ngrok command to create a HTTPS tunnel to your local application
+Verify the server is running:
 ```bash
-ngrok http 6060
+curl http://127.0.0.1:6060/api/auth/token
 ```
 
-This should create the tunnel and a new HTTPS URL should be available e.g.
+## Production Deployment
+
+### Security Considerations
+
+1. **Never use auto-generated keys in production** - Always provide `POWERSYNC_PRIVATE_KEY` and `POWERSYNC_PUBLIC_KEY` environment variables
+2. **Use HTTPS** - Ensure your production server uses TLS/SSL
+3. **Secure database connections** - Use SSL/TLS for database connections in production
+4. **Environment variables** - Store sensitive credentials securely (use secret management services)
+5. **CORS configuration** - Update CORS settings to restrict origins in production
+
+### Deployment Options
+
+- **Docker**: Use the provided Dockerfile for containerized deployment
+- **Cloud platforms**: Deploy to AWS, GCP, Azure, or other cloud providers
+- **Traditional hosting**: Run as a systemd service or similar
+
+### PowerSync Configuration
+
+In the PowerSync Dashboard, configure the JWKS URI:
 ```
-ngrok by @inconshreveable                                                    (Ctrl+C to quit)
-
-Session Status                online
-Account                       Your Name (Plan: Free)
-Version                       3.0.0
-Region                        United States (us)
-Web Interface                 http://127.0.0.1:4040
-Forwarding                    http://your_id.ngrok-free.app -> http://localhost:6060
-Forwarding                    https://your_id.ngrok-free.app -> http://localhost:6060
-
-Connections                   ttl     opn     rt1     rt5     p50     p90
-                              0       0       0.00    0.00    0.00    0.00
+https://your-production-domain.com/api/auth/keys
 ```
 
-3. Open the PowerSync Dashboard and paste the Forwarding URL starting with HTTPS into the Credentials tab of your PowerSync instance e.g.
+Ensure the endpoint is publicly accessible and returns valid JWKS format.
 
-**JWKS URI**
-```
-https://your_id.ngrok-free.app/api/auth/keys/
-```
+### Development/Testing with ngrok
 
-Pay special attention to the URL, it should include the `/api/auth/keys/` path as this is used by the PowerSync server to validate tokens.
+For local development and testing, you can use ngrok to expose your local server:
+
+1. Install [ngrok](https://ngrok.com/download)
+2. Run: `ngrok http 6060`
+3. Use the HTTPS URL in PowerSync Dashboard: `https://your_id.ngrok-free.app/api/auth/keys`
 
 ## Running Tests
 
@@ -135,12 +142,21 @@ go test -v ./test/...
 
 ## Docker
 
-Build and run with Docker:
+Build the Docker image:
 ```bash
 docker build -t powersync-go-backend .
+```
+
+Run the container:
+```bash
 docker run -p 6060:6060 \
   -e DATABASE_TYPE=postgres \
   -e DATABASE_URI="postgres://user:pass@host:5432/db" \
-  -e POWERSYNC_PRIVATE_KEY="your_key" \
+  -e POWERSYNC_URL="https://your-instance.powersync.com" \
+  -e POWERSYNC_PRIVATE_KEY="your_base64_encoded_private_key" \
+  -e POWERSYNC_PUBLIC_KEY="your_base64_encoded_public_key" \
+  -e JWT_ISSUER="your_issuer" \
   powersync-go-backend
 ```
+
+Or use Docker Compose for easier management of multiple services.

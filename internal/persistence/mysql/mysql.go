@@ -49,21 +49,13 @@ func (p *MySQLPersister) UpdateBatch(batch []types.BatchOperation) error {
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback() // Rollback is a no-op if tx is committed.
+	defer tx.Rollback()
 
-	for i, op := range batch {
-		log.Printf("\n=== Operation %d ===", i)
-		log.Printf("Op: %s, Table: %s", op.Op, op.Table)
-		log.Printf("ID field: '%s'", op.ID)
-		log.Printf("Data: %+v", op.Data)
-
+	for _, op := range batch {
 		query, args, err := buildQuery(op)
 		if err != nil {
-			return fmt.Errorf("failed to build query for operation %d: %w", i, err)
+			return fmt.Errorf("failed to build query: %w", err)
 		}
-
-		log.Printf("Query: %s", query)
-		log.Printf("Args: %v", args)
 
 		result, err := tx.ExecContext(context.Background(), query, args...)
 		if err != nil {
@@ -71,21 +63,10 @@ func (p *MySQLPersister) UpdateBatch(batch []types.BatchOperation) error {
 		}
 
 		rowsAffected, _ := result.RowsAffected()
-		log.Printf("Rows affected: %d", rowsAffected)
-
-		// Warn if no rows were affected for UPDATE/DELETE operations
-		if rowsAffected == 0 && (op.Op == "PATCH" || op.Op == "DELETE") {
-			id, _ := getID(op)
-			log.Printf("⚠️  WARNING: No rows affected for %s operation on %s with id=%v. Check if the ID exists and matches the column type.", op.Op, op.Table, id)
-		}
+		log.Printf("[MYSQL] %s %s id=%s rows=%d", op.Op, op.Table, op.ID, rowsAffected)
 	}
 
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("failed to commit transaction: %w", err)
-	}
-
-	log.Println("\n✓ Transaction committed successfully")
-	return nil
+	return tx.Commit()
 }
 
 // CreateCheckpoint creates or updates a sync checkpoint.
@@ -111,12 +92,10 @@ func (p *MySQLPersister) CreateCheckpoint(userID, clientID string) (map[string]i
 
 // getID extracts the ID from the operation, checking both op.ID and op.Data["id"]
 func getID(op types.BatchOperation) (interface{}, error) {
-	// First check if ID is set directly on the operation (it's a string in the struct)
 	if op.ID != "" {
 		return op.ID, nil
 	}
 
-	// Otherwise check if it's in the data map
 	if id, exists := op.Data["id"]; exists && id != nil {
 		return id, nil
 	}
@@ -130,18 +109,15 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 
 	switch op.Op {
 	case "PUT":
-		// Ensure Data is not nil
 		if op.Data == nil {
 			return "", nil, fmt.Errorf("no data provided for PUT operation on table %s", op.Table)
 		}
 
-		// Ensure id is included in the data
 		id, err := getID(op)
 		if err != nil {
 			return "", nil, err
 		}
 
-		// Create a copy of data with id included
 		withID := make(map[string]interface{})
 		for k, v := range op.Data {
 			withID[k] = v
@@ -157,12 +133,10 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 		columnsJoined := strings.Join(columns, ", ")
 		placeholders := strings.Repeat("?, ", len(columns)-1) + "?"
 
-		// Build update clauses for ON DUPLICATE KEY UPDATE
 		updateClauses := make([]string, 0, len(op.Data))
 		for k := range op.Data {
 			if k != "id" {
 				col := "`" + k + "`"
-				// Use new syntax instead of VALUES() which is deprecated in MySQL 8.0.20+
 				updateClauses = append(updateClauses, fmt.Sprintf("%s = ?", col))
 				values = append(values, op.Data[k])
 			}
@@ -192,7 +166,6 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 			return "", nil, fmt.Errorf("no ID found for PATCH operation on table %s", op.Table)
 		}
 
-		// Build update clauses
 		updateClauses := make([]string, 0, len(data))
 		for k := range data {
 			if k != "id" {
@@ -204,7 +177,6 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 			return "", nil, fmt.Errorf("no fields to update in PATCH operation")
 		}
 
-		// This includes ALL values from data (even if 'id' is present), then appends resolved id
 		values := make([]interface{}, 0, len(data)+1)
 		for _, v := range data {
 			values = append(values, v)

@@ -7,11 +7,21 @@ import (
 	"net/url"
 
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 
 	"powersync-go-backend-todolist-demo/internal/persistence/types"
 )
+
+// toMongoID converts a string ID to a primitive.ObjectID if it's a valid ObjectID,
+// otherwise returns the string as-is (for UUIDs or other string IDs).
+func toMongoID(id string) interface{} {
+	if oid, err := primitive.ObjectIDFromHex(id); err == nil {
+		return oid
+	}
+	return id
+}
 
 // MongoPersister implements the Persistence interface for MongoDB.
 type MongoPersister struct {
@@ -37,19 +47,17 @@ func NewMongoPersister(uri string) (types.Persistence, error) {
 func (p *MongoPersister) UpdateBatch(batch []types.BatchOperation) error {
 	for _, op := range batch {
 		collection := p.db.Collection(op.Table)
-		var err error
 
-		// This logic mirrors the Node.js implementation precisely.
 		data := op.Data
-		id := op.ID // From single-event handlers
+		id := op.ID
 		if id == "" && data != nil {
 			if dataID, ok := data["id"].(string); ok {
-				id = dataID // From batch PUT
+				id = dataID
 			}
 		}
 
 		if id == "" {
-			log.Printf("[MONGO] Skipping operation on table %s with no ID: %+v", op.Table, op)
+			log.Printf("[MONGO] Skipping operation on table %s with no ID", op.Table)
 			continue
 		}
 
@@ -58,22 +66,25 @@ func (p *MongoPersister) UpdateBatch(batch []types.BatchOperation) error {
 			if data == nil {
 				return fmt.Errorf("no data provided for PUT operation on table %s", op.Table)
 			}
+			mongoID := toMongoID(id)
 			doc := make(bson.M)
 			for k, v := range data {
 				doc[k] = v
 			}
-			doc["_id"] = id
+			doc["_id"] = mongoID
 			delete(doc, "id")
-			log.Printf("[MONGO] PUT: %v", doc)
-			// Use ReplaceOne with upsert to match INSERT ... ON CONFLICT behavior
 			opts := options.Replace().SetUpsert(true)
-			_, err = collection.ReplaceOne(context.Background(), bson.M{"_id": id}, doc, opts)
+			result, err := collection.ReplaceOne(context.Background(), bson.M{"_id": mongoID}, doc, opts)
+			if err != nil {
+				return fmt.Errorf("failed to execute operation %s on table %s: %w", op.Op, op.Table, err)
+			}
+			log.Printf("[MONGO] PUT %s id=%s matched=%d modified=%d", op.Table, id, result.MatchedCount, result.ModifiedCount)
 		case "PATCH":
 			if len(data) == 0 {
 				log.Printf("[MONGO] Skipping PATCH operation on table %s with no data", op.Table)
 				continue
 			}
-			filter := bson.M{"_id": id}
+			filter := bson.M{"_id": toMongoID(id)}
 			updatePayload := make(bson.M)
 			for k, v := range data {
 				if k != "id" {
@@ -82,17 +93,19 @@ func (p *MongoPersister) UpdateBatch(batch []types.BatchOperation) error {
 			}
 			if len(updatePayload) > 0 {
 				update := bson.M{"$set": updatePayload}
-				log.Printf("[MONGO] PATCH filter: %v, update: %v", filter, update)
-				_, err = collection.UpdateOne(context.Background(), filter, update)
+				result, err := collection.UpdateOne(context.Background(), filter, update)
+				if err != nil {
+					return fmt.Errorf("failed to execute operation %s on table %s: %w", op.Op, op.Table, err)
+				}
+				log.Printf("[MONGO] PATCH %s id=%s matched=%d modified=%d", op.Table, id, result.MatchedCount, result.ModifiedCount)
 			}
 		case "DELETE":
-			filter := bson.M{"_id": id}
-			log.Printf("[MONGO] DELETE filter: %v", filter)
-			_, err = collection.DeleteOne(context.Background(), filter)
-		}
-
-		if err != nil {
-			return fmt.Errorf("failed to execute operation %s on table %s: %w", op.Op, op.Table, err)
+			filter := bson.M{"_id": toMongoID(id)}
+			result, err := collection.DeleteOne(context.Background(), filter)
+			if err != nil {
+				return fmt.Errorf("failed to execute operation %s on table %s: %w", op.Op, op.Table, err)
+			}
+			log.Printf("[MONGO] DELETE %s id=%s deleted=%d", op.Table, id, result.DeletedCount)
 		}
 	}
 	return nil
@@ -125,6 +138,5 @@ func getDBNameFromURI(uri string) (string, error) {
 		return "", fmt.Errorf("database name not found in MongoDB URI")
 	}
 
-	// The path will be like "/dbname", so we trim the leading slash.
 	return u.Path[1:], nil
 }
