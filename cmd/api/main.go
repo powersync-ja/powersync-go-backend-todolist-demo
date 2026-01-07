@@ -26,6 +26,8 @@ func main() {
 		log.Fatalf("[FATAL] Failed to initialize persistence: %v", err)
 	}
 
+	log.Printf("[INFO] Golang backend demo using %s", cfg.Database.Type)
+
 	dataHandler := handlers.NewDataHandler(persister)
 	authHandler := handlers.NewAuthHandler(cfg)
 
