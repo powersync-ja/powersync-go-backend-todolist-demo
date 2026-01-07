@@ -2,35 +2,17 @@
 
 A production-ready Go server application that provides HTTP endpoints for PowerSync-enabled applications to sync data between client devices and PostgreSQL, MySQL, MongoDB, or Microsoft SQL Server databases.
 
-The endpoints are as follows:
+# PowerSync API Endpoints
 
-**GET /api/auth/token**
-
-PowerSync uses this endpoint to retrieve a JWT access token which is used for authentication.
-
-**GET /api/auth/keys**
-
-PowerSync uses this endpoint to validate the JWT returned from the endpoint above.
-
-**POST /api/data**
-
-PowerSync uses this endpoint to sync batch operations (PUT/PATCH/DELETE) that occurred on the client application.
-
-**PUT /api/data**
-
-PowerSync uses this endpoint to sync single upsert events that occurred on the client application.
-
-**PATCH /api/data**
-
-PowerSync uses this endpoint to sync single update events that occurred on the client application.
-
-**DELETE /api/data**
-
-PowerSync uses this endpoint to sync single delete events that occurred on the client application.
-
-**PUT /api/data/checkpoint**
-
-PowerSync uses this endpoint to create checkpoints for sync operations.
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/auth/token` | PowerSync uses this endpoint to retrieve a JWT access token which is used for authentication. |
+| GET | `/api/auth/keys` | PowerSync uses this endpoint to validate the JWT returned from the endpoint above. |
+| POST | `/api/data` | PowerSync uses this endpoint to sync batch operations (PUT/PATCH/DELETE) that occurred on the client application. |
+| PUT | `/api/data` | PowerSync uses this endpoint to sync single upsert events that occurred on the client application. |
+| PATCH | `/api/data` | PowerSync uses this endpoint to sync single update events that occurred on the client application. |
+| DELETE | `/api/data` | PowerSync uses this endpoint to sync single delete events that occurred on the client application. |
+| PUT | `/api/data/checkpoint` | PowerSync uses this endpoint to create checkpoints for sync operations. |
 
 ## Dependencies
 
