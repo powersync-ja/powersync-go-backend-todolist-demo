@@ -167,9 +167,12 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 		}
 
 		updateClauses := make([]string, 0, len(data))
-		for k := range data {
+		values := make([]interface{}, 0, len(data)+1)
+
+		for k, v := range data {
 			if k != "id" {
 				updateClauses = append(updateClauses, "`"+k+"` = ?")
+				values = append(values, v)
 			}
 		}
 
@@ -177,10 +180,6 @@ func buildQuery(op types.BatchOperation) (string, []interface{}, error) {
 			return "", nil, fmt.Errorf("no fields to update in PATCH operation")
 		}
 
-		values := make([]interface{}, 0, len(data)+1)
-		for _, v := range data {
-			values = append(values, v)
-		}
 		values = append(values, id)
 
 		query := fmt.Sprintf("UPDATE %s SET %s WHERE `id` = ?", table, strings.Join(updateClauses, ", "))
