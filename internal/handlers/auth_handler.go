@@ -11,16 +11,16 @@ import (
 	"powersync-go-backend-todolist-demo/internal/utils"
 
 	"github.com/gin-gonic/gin"
-	"gopkg.in/square/go-jose.v2"
-	"gopkg.in/square/go-jose.v2/jwt"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 )
 
 // AuthHandler handles all authentication-related API requests.
 type AuthHandler struct {
-	config      *config.Config
-	privateKey  *jose.JSONWebKey
-	publicKey   *jose.JSONWebKey
-	keysMutex   sync.Mutex
+	config     *config.Config
+	privateKey *jose.JSONWebKey
+	publicKey  *jose.JSONWebKey
+	keysMutex  sync.Mutex
 }
 
 // NewAuthHandler creates a new AuthHandler.
@@ -93,14 +93,14 @@ func (h *AuthHandler) GetToken(c *gin.Context) {
 	}
 
 	claims := jwt.Claims{
-		Subject:   userID,
-		Issuer:    h.config.PowerSync.JWTIssuer,
-		Audience:  jwt.Audience{h.config.PowerSync.URL},
-		IssuedAt:  jwt.NewNumericDate(time.Now()),
-		Expiry:    jwt.NewNumericDate(time.Now().Add(5 * time.Minute)),
+		Subject:  userID,
+		Issuer:   h.config.PowerSync.JWTIssuer,
+		Audience: jwt.Audience{h.config.PowerSync.URL},
+		IssuedAt: jwt.NewNumericDate(time.Now()),
+		Expiry:   jwt.NewNumericDate(time.Now().Add(5 * time.Minute)),
 	}
 
-	token, err := jwt.Signed(signer).Claims(claims).CompactSerialize()
+	token, err := jwt.Signed(signer).Claims(claims).Serialize()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": "Failed to sign JWT"})
 		return
@@ -121,4 +121,3 @@ func (h *AuthHandler) GetKeys(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{"keys": []interface{}{h.publicKey}})
 }
-

@@ -6,7 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 
-	"gopkg.in/square/go-jose.v2"
+	"github.com/go-jose/go-jose/v4"
 )
 
 // GenerateRSAKeyPair generates a new RSA key pair.
